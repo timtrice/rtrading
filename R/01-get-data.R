@@ -1,5 +1,6 @@
 ##----libraries-----------------------------------------------------------------
 library(dplyr)
+library(lubridate)
 library(purrr)
 library(reticulate)
 library(tidyquant)
@@ -15,8 +16,6 @@ args <- list(
 
 ##----sp500---------------------------------------------------------------------
 sp500 <- tq_index("SP500")
-
-# sp500 <- head(sp500, n = 5L)
 
 ##----get-data------------------------------------------------------------------
 # We're limited by TDA API to 120 requests per minute. 
@@ -45,42 +44,58 @@ ohlc <- purrr::map2(
     
     results <- tryCatch({
       # Get OHLCV data
-      expr = source_python(here::here("./py/get_ohlc.py"))}, 
-      warning = function(w) {
-        print(w)
-      }, 
-      error = function(e) {
-        print(e)
-      }, 
-      finally = {
-        
-        if (y < n) Sys.sleep(0.5)
-        
-        return(ohlc)
-      }
+      expr = source_python(here::here("./py/get_ohlc.py"))
+    }, 
+    warning = function(w) {
+      print(w)
+    }, 
+    error = function(e) {
+      print(e)
+    }, 
+    finally = {
+      
+      if (y < n) Sys.sleep(0.5)
+      
+      return(ohlc)
+    }
     )
   }
 )
 
 # Are all elements of ohlc a dataframe?
-if (!all(map_lgl(.x = ohlc, .f = is.data.frame)))
+if (!all(map_lgl(.x = ohlc, .f = is.data.frame))) {
+  sp500[which(!map_lgl(.x = ohlc, .f = is.data.frame)),]
   stop("List does not contain all dataframes")
+}
 
-if (!all(map_int(.x = ohlc, .f = length) == 7L))
+if (!all(map_int(.x = ohlc, .f = length) == 7L)) {
+  missing <- which(map_int(.x = ohlc, .f = length) != 7)
+  sp500[missing,]
   stop("Not all dataframe lengths are the same.")
+}
 
-# Rename list elements in ohlc
-names(ohlc) <- sp500$symbol
+stop("You need to fix the time issues of the stocks below")
 
-# Convert to xts
-ohlc <- map(
-  .x = ohlc, 
-  .f = ~ xts(
-    x = .x[, -c(6, 7)], 
-    order.by = as.POSIXct(.x$datetime), 
-    tz = "America/New_York"
-  )
-)
+# Use quantmod as backup. Not a fan of this as it's only daily but it's the 
+# best backup option. Problem is that this dataset gets updated very late so 
+# could have mismatched end dates.
+for (m in missing) {
+  sym <- sp500$symbol[m]
+  getSymbols(sym, from = args$start_datetime, to = args$end_datetime)
+  df <- get(sym)
+  df <- fortify.zoo(df, names = "datetime")
+  names(df) <- c("datetime", "open", "high", "low", "close", "volume", "adjusted")
+  df$datetime <- as.numeric(as.POSIXct(df$datetime)) * 1000
+  df <- select(df, open:volume, datetime)
+  df$symbol <- sym
+  ohlc[[m]] <- df
+}
+
+# SPGI seems to have a lot of NA rows which align with holidays. Relucatant to 
+# do this but it seems consistent so going to fix.
+ohlc[[70]] <- filter(ohlc[[70]], open != "NaN")
+
+ohlc <- bind_rows(ohlc)
 
 ##----save-data-----------------------------------------------------------------
-saveRDS(ohlc, file = here::here("./data/ohlc.rds"))
+readr::write_csv(ohlc, here::here("./data/ohlc.csv"))

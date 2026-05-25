@@ -130,7 +130,7 @@ async def get_candles(symbol: str, args: dict) -> None:
   # Convert timezone to EST/EDT
   candles.datetime = candles.datetime.dt.tz_convert("America/New_York")
 
-  # candles = await calc_studies(candles, args)
+  candles = await calc_studies(candles, args)
 
   return(candles)
 

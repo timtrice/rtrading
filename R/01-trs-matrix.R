@@ -84,7 +84,7 @@ df_tpc %>%
   labs(
     title = glue("Relative Strength - {params$watchlist}"), 
     subtitle = subtitle,
-    caption = "Tim Trice (https://timtrice.substack.com/)",
+    caption = "Tim Trice (https://stockhunter.substack.com/)",
     x = "", 
     y = ""
   ) + 
